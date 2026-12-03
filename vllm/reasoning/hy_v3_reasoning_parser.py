@@ -8,6 +8,7 @@ from vllm.entrypoints.generate.base.protocol import DeltaMessage
 from vllm.logger import init_logger
 from vllm.reasoning.basic_parsers import BaseThinkingReasoningParser
 from vllm.reasoning.identity_reasoning_parser import IdentityReasoningParser
+from vllm.reasoning.token_counter import ReasoningTokenCounter
 from vllm.tokenizers import TokenizerLike
 
 if TYPE_CHECKING:
@@ -82,6 +83,13 @@ class HYV3ReasoningParser(BaseThinkingReasoningParser):
             return self._identity_parser.extract_content_ids(input_ids)
 
         return super().extract_content_ids(input_ids)
+
+    def create_reasoning_token_counter(
+        self, prompt_token_ids: Sequence[int] | None
+    ) -> ReasoningTokenCounter | None:
+        if self._identity_parser is not None:
+            return None
+        return super().create_reasoning_token_counter(prompt_token_ids)
 
     def extract_reasoning(
         self, model_output: str, request: "ChatCompletionRequest | ResponsesRequest"

@@ -270,6 +270,29 @@ class InklingParser(ParserEngine):
                 return True
         return False
 
+    def _reasoning_counter_starts_in_reasoning(
+        self, prompt_token_ids: Sequence[int] | None
+    ) -> bool:
+        if not prompt_token_ids:
+            return False
+        vocab = self.vocab
+        state_by_token_id = {
+            vocab[text]: state
+            for text, state in (
+                (CONTENT_THINKING, ParserState.REASONING),
+                (CONTENT_TEXT, ParserState.CONTENT),
+                (MESSAGE_MODEL, ParserState.MESSAGE_HEADER),
+            )
+            if text in vocab
+        }
+        special_ids = {vocab[text] for text in INKLING_SPECIAL_TOKENS if text in vocab}
+        for token_id in reversed(prompt_token_ids):
+            if token_id in state_by_token_id:
+                return state_by_token_id[token_id] == ParserState.REASONING
+            if token_id in special_ids:
+                break
+        return False
+
     def count_reasoning_tokens(self, token_ids: Sequence[int]) -> int:
         vocab = self.vocab
         thinking_id = vocab.get(CONTENT_THINKING)

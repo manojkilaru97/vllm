@@ -8,6 +8,7 @@ from transformers import PreTrainedTokenizerBase
 
 from vllm.reasoning import ReasoningParser
 from vllm.reasoning.deepseek_r1_reasoning_parser import DeepSeekR1ReasoningParser
+from vllm.reasoning.token_counter import ReasoningTokenCounter
 
 from .identity_reasoning_parser import IdentityReasoningParser
 
@@ -80,6 +81,12 @@ class DeepSeekV3ReasoningParser(ReasoningParser):
             current_token_ids,
             delta_token_ids,
         )
+
+    def create_reasoning_token_counter(
+        self, prompt_token_ids: Sequence[int] | None
+    ) -> ReasoningTokenCounter | None:
+        factory = getattr(self._parser, "create_reasoning_token_counter", None)
+        return factory(prompt_token_ids) if factory is not None else None
 
 
 class DeepSeekV3ReasoningWithThinkingParser(DeepSeekV3ReasoningParser):

@@ -26,6 +26,7 @@ from vllm.parser.abstract_parser import Parser, StreamState
 from vllm.parser.engine.events import EventType, SemanticEvent
 from vllm.parser.engine.parser_engine_config import ParserEngineConfig, ParserState
 from vllm.parser.engine.streaming_parser_engine import StreamingParserEngine
+from vllm.reasoning.token_counter import ReasoningTokenCounter
 from vllm.renderers.chat_utils import get_tool_call_id_type, make_tool_call_id
 from vllm.tool_parsers.utils import (
     coerce_to_schema_type,
@@ -174,6 +175,100 @@ class ParserEngine(Parser):
     @cached_property
     def vocab(self) -> dict[str, int]:
         return self.model_tokenizer.get_vocab()
+
+    def _terminal_token_sequences(self, terminal: str) -> tuple[tuple[int, ...], ...]:
+        config = self.parser_engine_config
+        token_text = config.token_id_terminals.get(terminal)
+        if (
+            token_text is not None
+            and (token_id := self.vocab.get(token_text)) is not None
+        ):
+            return ((token_id,),)
+        literals = token_text or config.terminals.get(terminal)
+        if literals is None:
+            return ()
+        if isinstance(literals, str):
+            literals = (literals,)
+        sequences = []
+        for text in literals:
+            try:
+                sequence = self.model_tokenizer.encode(text, add_special_tokens=False)
+            except TypeError:
+                sequence = self.model_tokenizer.encode(text)
+            if sequence:
+                sequences.append(tuple(sequence))
+        return tuple(sequences)
+
+    def create_reasoning_token_counter(
+        self, prompt_token_ids: Sequence[int] | None
+    ) -> ReasoningTokenCounter | None:
+        initial_reasoning = self._reasoning_counter_starts_in_reasoning(
+            prompt_token_ids
+        )
+        if initial_reasoning == (
+            self.parser_engine_config.initial_state == ParserState.REASONING
+        ):
+            # Stock event accounting already covers the default initial state.
+            return None
+        return self._create_reasoning_token_counter(prompt_token_ids)
+
+    def _create_reasoning_token_counter(
+        self, prompt_token_ids: Sequence[int] | None
+    ) -> ReasoningTokenCounter | None:
+        if not self._has_reasoning:
+            return None
+        start_terminals: set[str] = set()
+        end_terminals: set[str] = set()
+        neutral_terminals: set[str] = set()
+        for (
+            state,
+            terminal,
+        ), transition in self.parser_engine_config.transitions.items():
+            if (
+                EventType.REASONING_START in transition.events
+                or transition.next_state == ParserState.REASONING
+                and state != ParserState.REASONING
+            ):
+                start_terminals.add(terminal)
+            if state == ParserState.REASONING and (
+                EventType.REASONING_END in transition.events
+                or transition.next_state != ParserState.REASONING
+            ):
+                end_terminals.add(terminal)
+            if (
+                state == ParserState.REASONING
+                and transition.next_state == ParserState.REASONING
+            ):
+                neutral_terminals.add(terminal)
+        return ReasoningTokenCounter(
+            start_sequences=(
+                sequence
+                for terminal in start_terminals
+                for sequence in self._terminal_token_sequences(terminal)
+            ),
+            end_sequences=(
+                sequence
+                for terminal in end_terminals
+                for sequence in self._terminal_token_sequences(terminal)
+            ),
+            neutral_sequences=(
+                sequence
+                for terminal in neutral_terminals
+                for sequence in self._terminal_token_sequences(terminal)
+            ),
+            initial_in_reasoning=self._reasoning_counter_starts_in_reasoning(
+                prompt_token_ids
+            ),
+        )
+
+    def _reasoning_counter_starts_in_reasoning(
+        self, prompt_token_ids: Sequence[int] | None
+    ) -> bool:
+        if prompt_token_ids is not None and self.is_reasoning_end(
+            list(prompt_token_ids)
+        ):
+            return False
+        return self.parser_engine_config.initial_state == ParserState.REASONING
 
     # ── Engine lifecycle ──────────────────────────────────────────────
 
