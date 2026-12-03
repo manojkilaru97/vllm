@@ -655,17 +655,20 @@ class ChatCompletionRequest(OpenAIBaseModel):
         )
 
     def build_tok_params(self, model_config: ModelConfig) -> TokenizeParams:
-        max_output_tokens_param = (
-            "max_completion_tokens"
-            if self.max_completion_tokens is not None
-            else "max_tokens"
-        )
+        if self.max_completion_tokens is not None:
+            max_output_tokens: int | None = self.max_completion_tokens
+            max_output_tokens_param = "max_completion_tokens"
+        else:
+            max_output_tokens = self.max_tokens
+            max_output_tokens_param = "max_tokens"
 
         return TokenizeParams(
             max_total_tokens=model_config.max_model_len,
-            # Clamp the output after rendering, when the exact prompt length is
-            # known. The prompt must still leave room for a completion.
-            max_output_tokens=1,
+            # Identical to stock for any value up to max_model_len (including the
+            # omitted/0 sentinel). Larger requests are capped here instead of
+            # rejected; get_max_tokens() clamps the original request value to the
+            # remaining context after rendering.
+            max_output_tokens=min(max_output_tokens or 0, model_config.max_model_len),
             truncate_prompt_tokens=self.truncate_prompt_tokens,
             truncation_side=self.truncation_side,
             add_special_tokens=self.add_special_tokens,

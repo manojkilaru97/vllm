@@ -689,10 +689,13 @@ class OpenAIServingChat(GenerateBaseServing):
                     previous_num_tokens[i] += len(output.token_ids)
                     if parser is not None and self._include_reasoning_tokens_details:
                         if not reasoning_token_counters_initialized[i]:
+                            counter_factory = getattr(
+                                parser, "create_reasoning_token_counter", None
+                            )
                             reasoning_token_counters[i] = (
-                                parser.create_reasoning_token_counter(
-                                    res.prompt_token_ids
-                                )
+                                counter_factory(res.prompt_token_ids)
+                                if counter_factory is not None
+                                else None
                             )
                             reasoning_token_counters_initialized[i] = True
                         if (counter := reasoning_token_counters[i]) is not None:
@@ -1022,9 +1025,14 @@ class OpenAIServingChat(GenerateBaseServing):
                 suppress_metadata = not request.include_reasoning and parser is not None
                 if not request.include_reasoning:
                     reasoning = None
+                counter_factory = getattr(
+                    parser, "create_reasoning_token_counter", None
+                )
                 if (
-                    counter := parser.create_reasoning_token_counter(
-                        final_res.prompt_token_ids
+                    counter := (
+                        counter_factory(final_res.prompt_token_ids)
+                        if counter_factory is not None
+                        else None
                     )
                 ) is not None:
                     total_reasoning_tokens += counter.update(token_ids, finished=True)
